@@ -1,0 +1,13 @@
+{
+  "id": "MIDI_CSV_Writer",
+  "name": "MIDI HUI CSV Surface",
+  "icon": "🎹",
+  "group": "Utilities",
+  "subGroup": "Midi",
+  "kind": "web",
+  "class": "execution",
+  "description": "MIDI HUI CSV SURFACE — real-time web portal viewer and state renderer for HUI control surface CSV state matrices.",
+  "topic": "APK.audio/Gui/Display/MIDI_CSV_Writer",
+  "autostart": false,
+  "app": "index.html"
+}
