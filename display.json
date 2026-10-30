@@ -9,5 +9,5 @@
   "description": "MIDI HUI CSV SURFACE — real-time web portal viewer and state renderer for HUI control surface CSV state matrices.",
   "topic": "APK.audio/Gui/Display/MIDI_CSV_Writer",
   "autostart": false,
-  "app": "index.html"
+  "app": "APK:Softapps/CAPTURE/CAPTURE.midiCSVwriter/index.html"
 }
