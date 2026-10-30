@@ -1,4 +1,4 @@
-# Ruling: PLAN-998.01 (MIDI Bare Metal HUI to CSV Gateway Softapp)
+# CAPTURE.midiCSVwriter — HUI/MCU surface ↔ rtpMIDI pass-through, state kept in a CSV table
 
 import csv
 from Cell import Cell

@@ -1,4 +1,4 @@
-# Ruling: PLAN-998.01 (MIDI Bare Metal HUI to CSV Gateway Softapp Unit Tests)
+# CAPTURE.midiCSVwriter — HUI/MCU surface ↔ rtpMIDI pass-through, state kept in a CSV table — unit tests
 
 import os
 import sys
@@ -100,3 +100,37 @@ def test_midi_parser_sysex_lcd_lines():
     sysex_line1 = DummyMessage("sysex", data=(0x00, 0x00, 0x66, 0x05, 0x00, 0x40, 0x44, 0x45, 0x46))
     assert midiParser.get_row_name(sysex_line0, Direction.INCOMING) == "lcd_line_0"
     assert midiParser.get_row_name(sysex_line1, Direction.INCOMING) == "lcd_line_1"
+
+
+def test_load_devices_seeds_missing_table_before_any_thread():
+    import configparser
+    import main
+
+    with tempfile.TemporaryDirectory() as tmp:
+        missing = os.path.join(tmp, "device_1.csv")
+        config = configparser.ConfigParser()
+        config.read_dict(
+            {
+                "Paths": {"PATH_TO_CSV_FILE_0": missing},
+                "MIDI": {
+                    "DEVICE_COUNT": "1",
+                    "MIDI_DEVICE_INPUT_PORT_0": "in",
+                    "MIDI_DEVICE_OUTPUT_PORT_0": "out",
+                    "RTPMIDI_INPUT_PORT_0": "rtp in",
+                    "RTPMIDI_OUTPUT_PORT_0": "rtp out",
+                },
+            }
+        )
+        devices = main.load_devices(config)
+        assert os.path.exists(missing)
+        assert midiParser.get_row_index("note_led_on_15", devices[0]["state"]) is not None
+
+
+def test_load_devices_fails_whole_start_on_missing_key():
+    import configparser
+    import main
+
+    config = configparser.ConfigParser()
+    config.read_dict({"Paths": {}, "MIDI": {"DEVICE_COUNT": "1"}})
+    with pytest.raises(configparser.NoOptionError):
+        main.load_devices(config)

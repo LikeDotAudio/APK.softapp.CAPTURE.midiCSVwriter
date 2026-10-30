@@ -1,6 +1,8 @@
-# Ruling: PLAN-998.01 (MIDI Bare Metal HUI to CSV Gateway Softapp)
+# CAPTURE.midiCSVwriter — HUI/MCU surface ↔ rtpMIDI pass-through, state kept in a CSV table
 
 import configparser
+import os
+import shutil
 import time
 from threading import Event, Thread
 
@@ -14,6 +16,7 @@ from midiParser import Direction
 UPDATE_PERIOD = 0.5  # Seconds
 POLL_PERIOD = 0.01  # Seconds
 stop_flag = Event()
+DEFAULT_TABLE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "default", "default_table.csv")
 
 UPDATE_LCD_CONSTANT = 0x66
 LCD_POSITION_INDEX = 5
@@ -160,8 +163,8 @@ def init_device_from_state(state: list[list[str]], output_port_name: str) -> Non
             message.pitch = value
             output_port.send(message)
 
-    # button leds
-    for led in range(4):
+    # button leds — every note_led_on_<n> row the table holds (0..15 covers notes 0..127)
+    for led in range(128 // midiParser.ROW_SIZE):
         led_row_index = midiParser.get_row_index("note_led_on_" + str(led), state)
         if led_row_index is not None:
             led_row = state[led_row_index]
@@ -198,21 +201,44 @@ def update_csv(csv_path: str, state: list[list[str]], period: float) -> None:
         time.sleep(period)
 
 
+def load_devices(config: configparser.ConfigParser) -> list[dict]:
+    """Reads every configured device and its state table before any thread starts,
+    so a bad entry fails the whole start instead of stranding the threads of the
+    devices before it. A table that does not exist yet is seeded from DEFAULT_TABLE.
+    :param config: The parsed config.ini
+    :return: One dict per device: csv_path, state and the four port names
+    """
+    device_count = int(config.get("MIDI", "DEVICE_COUNT", fallback="0"))
+    devices = []
+    for n in range(device_count):
+        csv_path = config.get("Paths", f"PATH_TO_CSV_FILE_{n}")
+        if not os.path.exists(csv_path):
+            print(f"Device {n}: {csv_path} not found, seeding it from {DEFAULT_TABLE}")
+            shutil.copyfile(DEFAULT_TABLE, csv_path)
+        devices.append(
+            {
+                "csv_path": csv_path,
+                "state": csvReader.read_state(csv_path),
+                "midi_read": config.get("MIDI", f"MIDI_DEVICE_INPUT_PORT_{n}"),
+                "midi_write": config.get("MIDI", f"MIDI_DEVICE_OUTPUT_PORT_{n}"),
+                "rtp_midi_read": config.get("MIDI", f"RTPMIDI_INPUT_PORT_{n}"),
+                "rtp_midi_write": config.get("MIDI", f"RTPMIDI_OUTPUT_PORT_{n}"),
+            }
+        )
+    return devices
+
+
 if __name__ == "__main__":
     config = configparser.ConfigParser()
     config.read("config.ini")
 
-    device_count = int(config.get("MIDI", "DEVICE_COUNT", fallback="0"))
+    devices = load_devices(config)  # raises here, before any thread exists
     threads = []
 
-    for device_number in range(device_count):
-        csv_path = config.get("Paths", f"PATH_TO_CSV_FILE_{device_number}")
-        state = csvReader.read_state(csv_path)
-
-        midi_read = config.get("MIDI", f"MIDI_DEVICE_INPUT_PORT_{device_number}")
-        midi_write = config.get("MIDI", f"MIDI_DEVICE_OUTPUT_PORT_{device_number}")
-        rtp_midi_read = config.get("MIDI", f"RTPMIDI_INPUT_PORT_{device_number}")
-        rtp_midi_write = config.get("MIDI", f"RTPMIDI_OUTPUT_PORT_{device_number}")
+    for device in devices:
+        csv_path, state = device["csv_path"], device["state"]
+        midi_read, midi_write = device["midi_read"], device["midi_write"]
+        rtp_midi_read, rtp_midi_write = device["rtp_midi_read"], device["rtp_midi_write"]
 
         init_device_from_state(state, midi_write)
 
@@ -239,7 +265,7 @@ if __name__ == "__main__":
             time.sleep(0.5)
     except KeyboardInterrupt:
         print("Keyboard interrupt received. Stopping threads...")
-        stop_flag.set()
     finally:
+        stop_flag.set()  # any exit from the main thread stops every device thread
         for thread in threads:
             thread.join()
