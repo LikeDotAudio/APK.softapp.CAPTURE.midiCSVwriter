@@ -290,10 +290,10 @@
             <div class="lcd-line" id="lcd-1-${ch}">Ready</div>
           </div>
           <div class="button-group">
-            <div class="hui-btn" id="btn-rec-${ch}">REC</div>
-            <div class="hui-btn" id="btn-solo-${ch}">SOLO</div>
-            <div class="hui-btn" id="btn-mute-${ch}">MUTE</div>
-            <div class="hui-btn" id="btn-sel-${ch}">SEL</div>
+            <div class="hui-btn rec" id="btn-rec-${ch}">REC</div>
+            <div class="hui-btn solo" id="btn-solo-${ch}">SOLO</div>
+            <div class="hui-btn mute" id="btn-mute-${ch}">MUTE</div>
+            <div class="hui-btn select" id="btn-sel-${ch}">SEL</div>
           </div>
           <div class="fader-container">
             <div class="fader-track">
@@ -363,12 +363,17 @@
       let pitchRowIdx = -1;
       let lcd0RowIdx = -1;
       let lcd1RowIdx = -1;
+      // Strip buttons are notes 0-31, eight per row: REC 0-7, SOLO 8-15, MUTE 16-23, SEL 24-31.
+      // The surface's LED state is what the DAW sent back (note_led_on_<n>), not the press (note_on_<n>).
+      const BUTTONS = [['rec', 'note_led_on_0'], ['solo', 'note_led_on_1'], ['mute', 'note_led_on_2'], ['sel', 'note_led_on_3']];
+      const buttonRowIdx = {};
 
       matrix.forEach((row, rIdx) => {
         const label = row[row.length - 1];
         if (label === 'pitchwheel_0') pitchRowIdx = rIdx;
         if (label === 'lcd_line_0') lcd0RowIdx = rIdx;
         if (label === 'lcd_line_1') lcd1RowIdx = rIdx;
+        BUTTONS.forEach(([name, row]) => { if (label === row) buttonRowIdx[name] = rIdx; });
       });
 
       // Update Channel Strips
@@ -376,13 +381,20 @@
         // Pitchwheel / Fader
         if (pitchRowIdx !== -1 && matrix[pitchRowIdx][ch] !== undefined) {
           const val = parseInt(matrix[pitchRowIdx][ch], 10) || 0;
-          const maxVal = 16383; // 14-bit pitchwheel range
-          const pct = Math.min(100, Math.max(0, (val / maxVal) * 100));
+          // mido stores pitchwheel signed, -8192..8191 (centre 0), so shift to 0..16383 before scaling
+          const pct = Math.min(100, Math.max(0, ((val + 8192) / 16383) * 100));
           const bottomPx = (pct / 100) * 108; // 108px track height
           
           document.getElementById(`fader-cap-${ch}`).style.bottom = `${bottomPx}px`;
           document.getElementById(`fader-val-${ch}`).innerText = val;
         }
+
+        // Strip buttons: lit while the LED velocity is non-zero
+        BUTTONS.forEach(([name]) => {
+          const rIdx = buttonRowIdx[name];
+          const lit = rIdx !== undefined && (parseInt(matrix[rIdx][ch], 10) || 0) > 0;
+          document.getElementById(`btn-${name}-${ch}`).classList.toggle('active', lit);
+        });
 
         // LCD Line 0
         if (lcd0RowIdx !== -1 && matrix[lcd0RowIdx][ch] !== undefined) {
