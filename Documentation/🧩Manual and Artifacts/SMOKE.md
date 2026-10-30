@@ -8,9 +8,9 @@ Is `CAPTURE.midiCSVwriter` deployed? Written by `.apk.scripts/smoke.py` from the
 
 | Check | Target | Result | Detail |
 |---|---|---|---|
-| pushed | [APK.softapp.CAPTURE.midiCSVwriter](https://github.com/LikeDotAudio/APK.softapp.CAPTURE.midiCSVwriter.git) | ❌ | 2 commit(s) not pushed |
+| pushed | [APK.softapp.CAPTURE.midiCSVwriter](https://github.com/LikeDotAudio/APK.softapp.CAPTURE.midiCSVwriter.git) | ❌ | 4 commit(s) not pushed |
 | web | [index.html](https://apk.audio/APK%3ASoftapps/CAPTURE/CAPTURE.midiCSVwriter/index.html) | ✅ | HTTP 200 |
 
 Re-run: `python3 .apk.scripts/smoke.py PODS/POD.THIN/Softapps/CAPTURE/CAPTURE.midiCSVwriter`
 
-<!-- smoke:sig 1ca199da16fa since 2026-10-30 12:51 EDT -->
+<!-- smoke:sig ac225e47c895 since 2026-10-30 12:51 EDT -->
