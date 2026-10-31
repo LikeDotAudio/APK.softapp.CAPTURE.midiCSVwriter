@@ -18,6 +18,6 @@ What this app keeps, each pointed at the code that keeps it. Ecosystem rules liv
 
 ## Where the code falls short
 
-- The page reads only `./hui_data.csv`; device 1's table (`hui_data_1.csv`) has no view. Subscribing the page to the retained bus state waits on the shared browser bus helper (WEB.Frontend-Assets).
+- The page reads only `./hui_data.csv`; device 1's table (`hui_data_1.csv`) has no view. 
 - HUI LCD SysEx does not cross the bus until PLUGIN.MIDI carries SysEx; until then `--transport mido` is the fallback, and it cannot share the ports with Plugin-MIDI.
 - The mido transport's CSV writer rewrites the whole table every 0.5 s whether or not anything changed (`update_csv()`); the bus transport publishes its retained state on change only.

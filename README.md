@@ -37,7 +37,7 @@
   ```
   With the bus transport, Plugin-MIDI must be up and the port names must match its retained `APK.audio/System/Protocols/midi/Device/{Input,Output}/Dev{n}/name`. HUI LCD SysEx does not cross the bus yet (PLUGIN.MIDI republishes no SysEx); a bench that needs the LCDs runs `--transport mido`, which cannot share the ALSA ports with Plugin-MIDI.
 * **Tests**: `python3 -m pytest -q scripts` — 23 passed on 2026-10-30. No broker or MIDI hardware needed.
-* **Web Portal Entry**: `display.json` → `kind: "web"`, `app: "index.html"`, id `MIDI_CSV_Writer`. The OS application walker finds `index.html` and lists it as a `web` app. The page reads the CSV beside it, so it shows live state only where the gateway writes into the same folder the page is served from; the copy baked into the WEB.Frontend-Assets image has no table (none is tracked) and says "Offline". Subscribing the page to the retained bus state instead waits on the shared browser bus helper (WEB.Frontend-Assets).
+* **Web Portal Entry**: `display.json` → `kind: "web"`, `app: "index.html"`, id `MIDI_CSV_Writer`. The OS application walker finds `index.html` and lists it as a `web` app. The page reads the CSV beside it, so it shows live state only where the gateway writes into the same folder the page is served from; the copy baked into the WEB.Frontend-Assets image has no table (none is tracked) and says "Offline".
 * **Ports / MQTT**: no network ports of its own. Bus transport: subscribes PLUGIN.MIDI's `…/midi/Device/Input/#` and `…/Output/+/name`, publishes `…/midi/Device/Output/Dev{n}/…`, and publishes each surface's table retained at `APK.audio/Gui/Display/MIDI_CSV_Writer/Device<n>/state` — the `display.json` topic.
 * **Remote Repository**: `https://github.com/LikeDotAudio/APK.softapp.CAPTURE.midiCSVwriter.git`
 
@@ -61,7 +61,6 @@ What the code actually does, in the ecosystem's vocabulary (`Documentation/🏛P
 ## ⚠️ Known gaps
 * The page reads only `hui_data.csv`; a second device's table has no view.
 * HUI LCD SysEx does not cross the bus until PLUGIN.MIDI carries SysEx (handoff filed); `--transport mido` is the fallback.
-* The page still polls the CSV; subscribing it to the retained state waits on the shared browser bus helper.
 
 ## 📚 Wiki
 The depth — principles with their code anchors, architecture, delivery — is in [Documentation/README.md](Documentation/README.md).

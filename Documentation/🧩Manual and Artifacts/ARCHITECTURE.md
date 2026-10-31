@@ -42,7 +42,7 @@ What the bus does not carry: SysEx. PLUGIN.MIDI publishes a SysEx status only as
 
 ## The page
 
-`index.html` draws eight strips: two LCD lines, REC/SOLO/MUTE/SEL lit from `note_led_on_0…3` (notes 0–31: REC 0–7, SOLO 8–15, MUTE 16–23, SEL 24–31), and a fader from `pitchwheel_0`; below them the raw table. It polls the CSV every 500 ms and turns its beacon red on a failed fetch. Subscribing it to the retained `…/MIDI_CSV_Writer/Device0/state` instead waits on the shared browser bus helper (WEB.Frontend-Assets `apk-bus.js`).
+`index.html` draws eight strips: two LCD lines, REC/SOLO/MUTE/SEL lit from `note_led_on_0…3` (notes 0–31: REC 0–7, SOLO 8–15, MUTE 16–23, SEL 24–31), and a fader from `pitchwheel_0`; below them the raw table. It polls the CSV every 500 ms and turns its beacon red on a failed fetch. Where a broker is reachable (`/FrontEnd/shared/apk-bus.js`) it subscribes the retained `…/MIDI_CSV_Writer/Device0/state` instead and stops polling.
 
 ## Files
 

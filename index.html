@@ -273,6 +273,7 @@
     </div>
   </main>
 
+  <script src="/FrontEnd/shared/apk-bus.js"></script>
   <script>
     const CSV_URL = './hui_data.csv';
 
@@ -408,9 +409,36 @@
       }
     }
 
+    /* THE BUS FIRST, THE CSV AS FALLBACK. The gateway publishes each surface's
+       table retained at STATE_TOPIC (scripts/bus_transport.py, JSON
+       {device, surface, rows: {name: [8 values]}}). Where this page has a broker
+       (the shared /FrontEnd/shared/apk-bus.js finds it) it draws from that and
+       stops polling; where it has none it polls ./hui_data.csv as before. */
+    const STATE_TOPIC = 'APK.audio/Gui/Display/MIDI_CSV_Writer/Device0/state';
+    const HEADER = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'track'];
+
+    function matrixFromState(doc) {
+      const rows = (doc && doc.rows) || {};
+      return [HEADER].concat(Object.keys(rows).map(name => rows[name].concat([name])));
+    }
+
     initGrid();
     fetchCSV();
-    setInterval(fetchCSV, 500);
+    let csvTimer = setInterval(fetchCSV, 500);
+
+    if (window.APKBus) {
+      APKBus.connect({ clientId: 'midicsv-' + Math.random().toString(16).slice(2) }).then(bus => {
+        if (!bus) return;                                  // no broker here: keep the CSV poll
+        bus.subscribe(STATE_TOPIC, (topic, text) => {
+          let doc;
+          try { doc = JSON.parse(text); } catch (e) { return; }
+          if (csvTimer) { clearInterval(csvTimer); csvTimer = null; }
+          renderMatrix(matrixFromState(doc));
+          document.getElementById('beacon').style.backgroundColor = '#33ff66';
+          document.getElementById('last-updated').innerText = 'Bus: ' + new Date().toLocaleTimeString();
+        });
+      });
+    }
   </script>
 </body>
 </html>
