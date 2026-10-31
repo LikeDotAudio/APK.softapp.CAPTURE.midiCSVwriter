@@ -39,7 +39,7 @@ def test_messages_become_the_output_topics_plugin_midi_parses():
     assert bt.message_to_topic(0, mido.Message("control_change", channel=15, control=7, value=64)) == (f"{OUT}/Dev0/Channel16/ControlChange/7", "64")
     assert bt.message_to_topic(1, mido.Message("pitchwheel", pitch=0)) == (f"{OUT}/Dev1/Channel1/PitchBend", "8192")
     assert bt.message_to_topic(2, mido.Message("program_change", program=5)) == (f"{OUT}/Dev2/Channel1/ProgramChange", "5")
-    assert bt.message_to_topic(0, mido.Message("sysex", data=(0, 0, 0x66, 5, 0))) is None
+    assert bt.message_to_topic(0, mido.Message("sysex", data=(0, 0, 0x66, 5, 0))) == (f"{OUT}/Dev0/SysEx", "F0 00 00 66 05 00 F7")
 
 
 def test_round_trip_is_lossless_for_what_the_bus_carries():
@@ -135,6 +135,60 @@ def test_paths_resolve_against_the_repo_not_the_cwd(monkeypatch):
 
 def test_example_config_is_complete():
     config, path = main.read_config(os.path.join(main.REPO, "config.ini.example"))
-    assert config.get("Transport", "MODE") == "bus"
+    assert not config.has_section("Transport")      # one transport: PLUGIN.MIDI's topics
     with tempfile.TemporaryDirectory() as base:
         assert len(main.load_devices(config, base)) == int(config.get("MIDI", "DEVICE_COUNT"))
+
+
+def test_sysex_both_ways_and_refusals():
+    dev, m = bt.topic_to_message(f"{IN}/Dev3/SysEx", "F0 00 00 66 05 00 12 00 48 F7")
+    assert dev == 3 and m.type == "sysex" and m.data == (0, 0, 0x66, 5, 0, 0x12, 0, 0x48)
+    assert bt.topic_to_message(f"{IN}/Dev3/SysEx", "f07e7f0601f7")[1].data == (0x7E, 0x7F, 6, 1)
+    for bad in ("F0 00 80 F7", "90 3C 40", "F0", "zz"):
+        assert bt.topic_to_message(f"{IN}/Dev3/SysEx", bad) is None
+
+
+def test_hui_lcd_sysex_from_the_daw_lands_in_the_lcd_row_and_reaches_the_surface():
+    gw, sent = wired_gateway()
+    # HUI LCD: header 00 00 66 05 00, segment 0x12 position, "HI"
+    gw.on_publish(f"{IN}/Dev1/SysEx", "F0 00 00 66 05 00 00 48 49 F7")
+    assert sent == [(f"{OUT}/Dev5/SysEx", "F0 00 00 66 05 00 00 48 49 F7", False)]
+    state = gw.devices[0]["state"]
+    assert state[midiParser.get_row_index("lcd_line_0", state)][0].startswith("HI")
+
+
+VECTORS = os.path.join(main.REPO, "..", "..", "..", "..", "POD.THICK", "PLUGINS", "PLUGIN.MIDI", "SRC", "vectors", "midi_wire.json")
+
+
+def test_agrees_with_plugin_midi_wire_vectors():
+    """PLUGIN.MIDI's own grammar vectors (read-only, when that checkout is beside this one)."""
+    import pytest
+    if not os.path.isfile(VECTORS):
+        pytest.skip("PLUGIN.MIDI checkout not beside this one")
+    doc = json.load(open(VECTORS))
+    assert doc["root"] == "APK.audio/System/Protocols/midi/Device"
+    checked = 0
+    for case in doc["output"]:
+        if case.get("refused") or not case["topic"].endswith("/SysEx") and "/Channel0/" in case["topic"]:
+            continue
+        # what we publish must be what the plugin turns into these bytes: rebuild our message from the bytes
+        b = case["bytes"]
+        msg = mido.Message.from_bytes(b if b[0] != 0xC0 else b[:2]) if b[0] < 0xF0 else mido.Message("sysex", data=b[1:-1])
+        topic, payload = bt.message_to_topic(case["port"], msg)
+        assert topic == doc["root"] + "/" + case["topic"], case
+        if case["topic"].endswith("/SysEx"):
+            assert bt.parse_sysex(payload) == bt.parse_sysex(case["payload"])
+        else:
+            assert payload == case["payload"] or (msg.type == "note_off" and payload == "0")
+        checked += 1
+    for case in doc["input"]:
+        if "/Raw/" in case["path"]:
+            continue          # clock / system realtime: nothing a HUI surface state needs
+        b = case["bytes"]
+        msg = mido.Message.from_bytes(b) if b[0] < 0xF0 else mido.Message("sysex", data=b[1:-1])
+        got = bt.topic_to_message(doc["root"] + "/Input/Dev0/" + case["path"], case["payload"])
+        assert got is not None, case
+        want = msg if msg.type != "note_off" else mido.Message("note_on", channel=msg.channel, note=msg.note, velocity=0)
+        assert got[1] == want, case
+        checked += 1
+    assert checked >= 10

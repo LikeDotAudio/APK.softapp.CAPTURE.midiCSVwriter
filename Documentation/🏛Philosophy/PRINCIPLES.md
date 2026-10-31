@@ -5,7 +5,7 @@ What this app keeps, each pointed at the code that keeps it. Ecosystem rules liv
 | Principle | Kept by |
 |---|---|
 | **The table is the interface.** State has one shape — a CSV whose 9th column names the row — and every reader finds a row by name, never by position. | `scripts/midiParser.py:38` `get_row_index()`; `scripts/main.py:143` `init_device_from_state()`; `index.html:346` `renderMatrix()` (label = last column) |
-| **Pass-through first, observe second.** Every message is forwarded unchanged; the state update is a side effect, so the surface and the DAW keep talking when a message maps to no cell. | `scripts/bus_transport.py` `BusGateway.on_publish()`; `scripts/main.py` `listen_to_midi()` (mido transport) |
+| **Pass-through first, observe second.** Every message is forwarded unchanged; the state update is a side effect, so the surface and the DAW keep talking when a message maps to no cell. | `scripts/bus_transport.py` `BusGateway.on_publish()` |
 | **One owner per port; identity is the port name.** PLUGIN.MIDI holds the ALSA ports and this gateway is a translator on its topics. A port is found by its name in PLUGIN.MIDI's retained `Dev{n}/name`, never by its index; an unknown port is dropped, not guessed. | `scripts/bus_transport.py` `PortDirectory`, `BusGateway.send()`; tested in `scripts/test_bus_transport.py` |
 | **The schema is written once.** The row names live in `scripts/default/rows.json`; the default table, the parser and the page are tested against it. | `scripts/test_rows_schema.py` |
 | **The surface wakes where it left off.** On start the stored faders, every `note_led_on_<n>` LED row (0–15) and the `control_change_6` knob ring are written back to the hardware. | `scripts/main.py:143–189` |
@@ -19,5 +19,3 @@ What this app keeps, each pointed at the code that keeps it. Ecosystem rules liv
 ## Where the code falls short
 
 - The page reads only `./hui_data.csv`; device 1's table (`hui_data_1.csv`) has no view. 
-- HUI LCD SysEx does not cross the bus until PLUGIN.MIDI carries SysEx; until then `--transport mido` is the fallback, and it cannot share the ports with Plugin-MIDI.
-- The mido transport's CSV writer rewrites the whole table every 0.5 s whether or not anything changed (`update_csv()`); the bus transport publishes its retained state on change only.

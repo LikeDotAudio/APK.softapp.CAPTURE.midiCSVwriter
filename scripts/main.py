@@ -14,7 +14,6 @@ from Cell import Cell
 from midiParser import Direction
 
 UPDATE_PERIOD = 0.5  # Seconds
-POLL_PERIOD = 0.01  # Seconds
 stop_flag = Event()
 SCRIPTS = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(SCRIPTS)
@@ -27,53 +26,6 @@ UPDATE_LCD_CONSTANT = 0x66
 LCD_POSITION_INDEX = 5
 LCDS_PER_ROW = 8
 SEGMENTS_PER_LCD = 7  # number of segments in each lcd section
-
-
-def handle_midi_input(
-    input_port_name: str,
-    output_port_name: str,
-    state: list[list[str]],
-    direction: Direction,
-) -> None:
-    """Handles input from the device and updates the shared state accordingly
-    :param input_port_name: The name of the midi input port to read from
-    :param output_port_name: The name of the midi output port to write to
-    :param state: The state to update
-    :param direction: The direction of the midi message (incoming from or outgoing to rtp)
-    """
-
-    try:
-        output_port = mido.open_output(output_port_name)
-        input_port = mido.open_input(input_port_name)
-    except Exception as e:
-        print(f"Could not open output port {output_port_name}: {e}")
-        return
-
-    try:
-        listen_to_midi(input_port, output_port, state, direction)
-    except Exception as e:
-        print(f"Error in listen_to_midi: {e}")
-
-    print(f"Closing port {input_port_name}")
-    input_port.close()
-    print(f"Closing port {output_port_name}")
-    output_port.close()
-
-
-def listen_to_midi(input_port, output_port, state: list[list[str]], direction: Direction) -> None:
-    while True:
-        if stop_flag.is_set():
-            print("Stopping thread")
-            break
-
-        for message in input_port.iter_pending():
-            if message.type == "sysex" and direction == Direction.INCOMING:
-                print(message)
-                print(message.hex())
-            update_state(state, message, direction)
-            output_port.send(message)
-
-        time.sleep(POLL_PERIOD)
 
 
 def update_state(state: list[list[str]], message, direction: Direction) -> None:
@@ -176,34 +128,6 @@ def initial_messages(state: list[list[str]]) -> list:
     return messages
 
 
-def init_device_from_state(state: list[list[str]], output_port_name: str) -> None:
-    """Sets all faders and LEDs to the values in the state (mido transport)
-    :param state: The state to read from
-    :param output_port_name: The name of the output port to write to
-    """
-
-    try:
-        output_port = mido.open_output(output_port_name)
-    except Exception as e:
-        print(f"Could not open output port {output_port_name}: {e}")
-        return
-    for message in initial_messages(state):
-        output_port.send(message)
-    output_port.close()
-
-
-def update_csv(csv_path: str, state: list[list[str]], period: float) -> None:
-    """Updates the csv file periodically
-    :param csv_path: The path to the csv file
-    :param state: The state to write to the csv file
-    :param period: Update interval in seconds
-    """
-
-    while not stop_flag.is_set():
-        csvWriter.write_state(csv_path, state)
-        time.sleep(period)
-
-
 def resolve(path: str, base: str = REPO) -> str:
     """A config path, relative to the repo folder (never the working directory)."""
     return path if os.path.isabs(path) else os.path.join(base, path)
@@ -247,26 +171,6 @@ def load_devices(config: configparser.ConfigParser, base: str = REPO) -> list[di
     return devices
 
 
-def run_mido(devices: list[dict]) -> list[Thread]:
-    """The fallback transport: this process opens the ports itself. Needed only
-    for HUI LCD SysEx until PLUGIN.MIDI carries SysEx; it cannot run beside
-    Plugin-MIDI on the same ALSA ports."""
-    threads = []
-    for device in devices:
-        csv_path, state = device["csv_path"], device["state"]
-        init_device_from_state(state, device["midi_write"])
-        threads += [
-            Thread(target=handle_midi_input,
-                   args=(device["midi_read"], device["rtp_midi_write"], state, Direction.OUTGOING)),
-            Thread(target=handle_midi_input,
-                   args=(device["rtp_midi_read"], device["midi_write"], state, Direction.INCOMING)),
-            Thread(target=update_csv, args=(csv_path, state, UPDATE_PERIOD)),
-        ]
-    for thread in threads:
-        thread.start()
-    return threads
-
-
 def run_bus(devices: list[dict], config: configparser.ConfigParser) -> list[Thread]:
     """The default transport: PLUGIN.MIDI owns the ports, this is the HUI
     translator on its topics (bus_transport.py)."""
@@ -291,8 +195,6 @@ def parse_args(argv=None):
     import argparse
     parser = argparse.ArgumentParser(description="HUI surface <-> rtpMIDI gateway, state in a CSV table")
     parser.add_argument("--config", help="config file (default: config.ini, else config.ini.example, beside the repo)")
-    parser.add_argument("--transport", choices=("bus", "mido"),
-                        help="bus = PLUGIN.MIDI's topics (default, from [Transport] MODE); mido = open the ports here")
     return parser.parse_args(argv)
 
 
@@ -300,10 +202,9 @@ if __name__ == "__main__":
     args = parse_args()
     config, config_path = read_config(args.config)
     print(f"config: {config_path}")
-    transport = args.transport or config.get("Transport", "MODE", fallback="bus")
 
     devices = load_devices(config, os.path.dirname(os.path.abspath(config_path)))  # raises before any thread
-    threads = run_bus(devices, config) if transport == "bus" else run_mido(devices)
+    threads = run_bus(devices, config)   # PLUGIN.MIDI owns the ports; this only translates
 
     try:
         while True:

@@ -17,10 +17,11 @@ never configured: config.ini names ports and this module resolves each name to
 its current index from the retained `name` topics (identity is the port name,
 not its position).
 
-What it does NOT carry: SysEx. The plugin republishes a SysEx status only as
-`Raw/{status}` with one data byte and has no SysEx output, so the HUI LCD lines
-cannot cross the bus yet (handoff filed to PLUGIN.MIDI). Until it does, the
-`mido` transport in main.py is the fallback for a bench that needs the LCDs.
+SysEx (the HUI LCD lines) rides whole, as hex bytes `F0 … F7`:
+  APK.audio/System/Protocols/midi/Device/Input/Dev{n}/SysEx    and   …/Output/Dev{n}/SysEx
+(PLUGIN.MIDI a0e46ce, its src/wire.rs; vectors/midi_wire.json pins the grammar
+and tests/test_bus_transport.py reads it when the checkout is beside this one).
+So nothing here opens a MIDI port: PLUGIN.MIDI is the only port owner.
 
 This module holds only the translation; the paho client is built in
 `connect()` and passed in, so the gateway is tested with a fake client.
@@ -46,11 +47,32 @@ OUTPUT = ROOT + "/Output"
 _INPUT_EVENT = re.compile(
     r"^" + re.escape(INPUT) + r"/Dev(\d+)/Channel(\d+)/(Note|ControlChange|PitchBend|ProgramChange)(?:/(\d+))?$"
 )
+_INPUT_SYSEX = re.compile(r"^" + re.escape(INPUT) + r"/Dev(\d+)/SysEx$")
 _PORT_NAME = re.compile(r"^" + re.escape(ROOT) + r"/(Input|Output)/Dev(\d+)/name$")
+
+
+def parse_sysex(text: str) -> bytes | None:
+    """Hex bytes off the bus (spaces optional, any case) -> F0 … F7 with 7-bit
+    data between, else None (PLUGIN.MIDI's parse_sysex rule)."""
+    digits = re.sub(r"\s+", "", text or "")
+    if len(digits) < 4 or len(digits) % 2 or not re.fullmatch(r"[0-9A-Fa-f]+", digits):
+        return None
+    raw = bytes.fromhex(digits)
+    if raw[0] != 0xF0 or raw[-1] != 0xF7 or any(b > 0x7F for b in raw[1:-1]):
+        return None
+    return raw
+
+
+def sysex_hex(raw: bytes) -> str:
+    return " ".join(f"{b:02X}" for b in raw)
 
 
 def topic_to_message(topic: str, payload: str):
     """An Input event topic + payload -> (port index, mido.Message), or None."""
+    s = _INPUT_SYSEX.match(topic)
+    if s:
+        raw = parse_sysex(payload)
+        return None if raw is None else (int(s.group(1)), mido.Message("sysex", data=raw[1:-1]))
     m = _INPUT_EVENT.match(topic)
     if not m:
         return None
@@ -80,7 +102,9 @@ def topic_to_message(topic: str, payload: str):
 
 def message_to_topic(dev: int, msg) -> tuple[str, str] | None:
     """A mido message -> (Output topic, payload) for port index `dev`, or None
-    for a message PLUGIN.MIDI cannot send (SysEx, clock, ...)."""
+    for a message PLUGIN.MIDI cannot send (clock, ...)."""
+    if msg.type == "sysex":
+        return f"{OUTPUT}/Dev{dev}/SysEx", sysex_hex(bytes([0xF0, *msg.data, 0xF7]))
     base = f"{OUTPUT}/Dev{dev}/Channel{getattr(msg, 'channel', 0) + 1}"
     if msg.type == "note_on":
         return f"{base}/Note/{msg.note}", str(msg.velocity)
@@ -146,7 +170,7 @@ class BusGateway:
         self.state_topic = state_topic
         self.ports = PortDirectory()
         self.lock = threading.Lock()
-        self.dropped_sysex = 0
+        self.dropped = 0
         self._published_state: dict[int, str] = {}
 
     def subscriptions(self) -> list[str]:
@@ -180,7 +204,7 @@ class BusGateway:
             return False
         out = message_to_topic(index, msg)
         if out is None:
-            self.dropped_sysex += 1
+            self.dropped += 1
             return False
         self.publish(out[0], out[1], False)
         return True

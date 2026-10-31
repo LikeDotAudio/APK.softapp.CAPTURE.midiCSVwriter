@@ -9,11 +9,10 @@ cd PODS/POD.THIN/Softapps/CAPTURE/CAPTURE.midiCSVwriter   # or anywhere: paths r
 pip install --user -r requirements.txt
 cp config.ini.example config.ini                          # per machine, untracked: set the port names
 python3 scripts/main.py                                   # bus transport (default); Ctrl+C stops every thread
-python3 scripts/main.py --transport mido                  # fallback: open the ports here (HUI LCD SysEx)
-python3 -m pytest -q scripts                              # 23 tests, no broker, no hardware
+python3 -m pytest -q scripts                              # 26 tests, no broker, no hardware
 ```
 
-`config.ini`: `[Transport] MODE` (`bus`|`mido`), `[Bus] BROKER_HOST`, `BROKER_PORT`, `STATE_TOPIC` (env `MQTT_HOST`/`MQTT_PORT` win), `[MIDI] DEVICE_COUNT` and per device `n` the four port names, `[Paths] PATH_TO_CSV_FILE_<n>`. With `bus` the names are matched against PLUGIN.MIDI's retained `…/midi/Device/{Input,Output}/Dev{n}/name`; with `mido` against `mido.get_input_names()` / `get_output_names()`. Without a `config.ini` the tracked `config.ini.example` is read.
+`config.ini`: `[Bus] BROKER_HOST`, `BROKER_PORT`, `STATE_TOPIC` (env `MQTT_HOST`/`MQTT_PORT` win), `[MIDI] DEVICE_COUNT` and per device `n` the four port names, `[Paths] PATH_TO_CSV_FILE_<n>`. With `bus` the names are matched against PLUGIN.MIDI's retained `…/midi/Device/{Input,Output}/Dev{n}/name`. Without a `config.ini` the tracked `config.ini.example` is read.
 
 Open `index.html` from a server that serves this folder (it fetches `./hui_data.csv`; `file://` blocks the fetch).
 
@@ -32,7 +31,7 @@ Open `index.html` from a server that serves this folder (it fetches `./hui_data.
 
 `Dev{n}` is PLUGIN.MIDI's enumeration index and moves when ports come and go, so it is never configured: `PortDirectory` follows the retained `name` topics (an empty retained `name` is a port that left) and resolves each configured port **name** to its current index on every message. A message for a port with no known name, or to an output not currently present, is dropped, not guessed. Once the surface's output port is known, `initial_messages(state)` is replayed to it, so the surface wakes where it left off.
 
-What the bus does not carry: SysEx. PLUGIN.MIDI publishes a SysEx status only as `Raw/{status}` with one data byte and has no SysEx output, so the HUI LCD lines do not update over the bus (handoff filed to PLUGIN.MIDI). The `mido` transport — three threads per device, as before — keeps the LCDs on a bench that needs them, and cannot share the ALSA ports with Plugin-MIDI.
+SysEx — the HUI LCD lines — crosses whole as hex `F0 … F7` on `…/Input/Dev{n}/SysEx` and `…/Output/Dev{n}/SysEx` (PLUGIN.MIDI a0e46ce); `scripts/test_bus_transport.py` checks the translation against PLUGIN.MIDI's `vectors/midi_wire.json`. This process opens no MIDI port; the old `mido` port transport was removed on 2026-10-30.
 
 ## The table
 
@@ -48,8 +47,8 @@ What the bus does not carry: SysEx. PLUGIN.MIDI publishes a SysEx status only as
 
 | File | Role |
 |---|---|
-| `scripts/main.py` | entry: `read_config()`, `load_devices()`, `initial_messages()`, the two transports (`run_bus`, `run_mido`), LCD SysEx |
-| `scripts/bus_transport.py` | topic ↔ `mido` translation, `PortDirectory`, `BusGateway`, the paho loop (`run`) |
+| `scripts/main.py` | entry: `read_config()`, `load_devices()`, `initial_messages()`, `run_bus`, LCD SysEx into the table |
+| `scripts/bus_transport.py` | topic ↔ `mido` translation (SysEx included), `PortDirectory`, `BusGateway`, the paho loop (`run`) |
 | `scripts/midiParser.py` | message → `(row, column)` and value |
 | `scripts/csvReader.py`, `csvWriter.py`, `Cell.py` | whole-table read/write; a cell coordinate |
 | `scripts/test_midi_csv_writer.py`, `test_bus_transport.py`, `test_rows_schema.py` | pytest suites |
