@@ -2,3 +2,5 @@
 paho-mqtt==2.1.0      # PLUGIN.MIDI's topics
 mido==1.3.3           # message model only (no ports are opened: PLUGIN.MIDI owns them)
 pytest==9.0.2         # tests: python3 -m pytest -q scripts
+# apkaudio_contracts (topics + broker login): pip install <checkout>/contracts/python,
+# or nothing — scripts/bus_transport.py takes the checkout's own contracts/python.

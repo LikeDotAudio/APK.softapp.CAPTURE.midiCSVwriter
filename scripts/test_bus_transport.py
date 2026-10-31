@@ -192,3 +192,49 @@ def test_agrees_with_plugin_midi_wire_vectors():
         assert got[1] == want, case
         checked += 1
     assert checked >= 10
+
+
+def test_topics_are_the_contracts_and_unchanged_on_the_wire():
+    """PLAN-3433.01: minted by apkaudio_contracts, the same strings as before."""
+    assert bt.ROOT == "APK.audio/System/Protocols/midi/Device"
+    assert (bt.INPUT, bt.OUTPUT) == (IN, OUT)
+    assert bt.STATE_TOPIC_DEFAULT == "APK.audio/Gui/Display/MIDI_CSV_Writer"
+
+
+class _FakePaho:
+    """paho.mqtt.client, as much of it as connect() touches."""
+
+    class Client:
+        def __init__(self, *args, client_id=None):
+            self.client_id, self.login, self.target = client_id, None, None
+
+        def username_pw_set(self, username, password):
+            self.login = (username, password)
+
+        def reconnect_delay_set(self, **_):
+            pass
+
+        def connect_async(self, host, port):
+            self.target = (host, port)
+
+
+def _fake_paho(monkeypatch):
+    import sys
+    import types
+    paho = types.ModuleType("paho")
+    mqtt = types.ModuleType("paho.mqtt")
+    mqtt.client = _FakePaho
+    paho.mqtt = mqtt
+    monkeypatch.setitem(sys.modules, "paho", paho)
+    monkeypatch.setitem(sys.modules, "paho.mqtt", mqtt)
+    monkeypatch.setitem(sys.modules, "paho.mqtt.client", _FakePaho)
+
+
+def test_the_gateway_logs_in_from_the_environment(monkeypatch):
+    """The operator ACL refuses anonymous sessions (PLAN-3433.01, DS-04)."""
+    _fake_paho(monkeypatch)
+    env = {"APK_MQTT_USERNAME": "operator", "APK_MQTT_PASSWORD": "s3cret"}
+    client = bt.connect("broker", 1883, "capture-midicsvwriter", env=env)
+    assert client.login == ("operator", "s3cret") and client.target == ("broker", 1883)
+    assert bt.connect("broker", 1883, "x", env={}).login is None            # unset: anonymous
+    assert bt.connect("broker", 1883, "x", env={"APK_MQTT_USERNAME": "u"}).login is None   # half set: anonymous

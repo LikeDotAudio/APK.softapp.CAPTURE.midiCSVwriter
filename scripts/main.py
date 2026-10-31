@@ -178,7 +178,7 @@ def run_bus(devices: list[dict], config: configparser.ConfigParser) -> list[Thre
 
     host = os.environ.get("MQTT_HOST") or config.get("Bus", "BROKER_HOST", fallback="localhost")
     port = int(os.environ.get("MQTT_PORT") or config.get("Bus", "BROKER_PORT", fallback="1883"))
-    state_topic = config.get("Bus", "STATE_TOPIC", fallback="APK.audio/Gui/Display/MIDI_CSV_Writer")
+    state_topic = config.get("Bus", "STATE_TOPIC", fallback=bus_transport.STATE_TOPIC_DEFAULT)
 
     def write_tables():
         for device in devices:

@@ -273,6 +273,7 @@
     </div>
   </main>
 
+  <script src="vendor/apk-contracts/apk-contracts.global.js"></script>
   <script src="/FrontEnd/shared/apk-bus.js"></script>
   <script>
     const CSV_URL = './hui_data.csv';
@@ -413,8 +414,12 @@
        table retained at STATE_TOPIC (scripts/bus_transport.py, JSON
        {device, surface, rows: {name: [8 values]}}). Where this page has a broker
        (the shared /FrontEnd/shared/apk-bus.js finds it) it draws from that and
-       stops polling; where it has none it polls ./hui_data.csv as before. */
-    const STATE_TOPIC = 'APK.audio/Gui/Display/MIDI_CSV_Writer/Device0/state';
+       stops polling; where it has none it polls ./hui_data.csv as before.
+       The topic is the contract's Gui builder (vendor/apk-contracts), never
+       spelled here; no bundle means no bus, and the CSV poll carries on. */
+    const STATE_TOPIC = window.APKContracts
+      ? APKContracts.Topics.gui.topic(['Display', 'MIDI_CSV_Writer', 'Device0', 'state'])
+      : null;
     const HEADER = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'track'];
 
     function matrixFromState(doc) {
@@ -426,7 +431,7 @@
     fetchCSV();
     let csvTimer = setInterval(fetchCSV, 500);
 
-    if (window.APKBus) {
+    if (window.APKBus && STATE_TOPIC) {
       APKBus.connect({ clientId: 'midicsv-' + Math.random().toString(16).slice(2) }).then(bus => {
         if (!bus) return;                                  // no broker here: keep the CSV poll
         bus.subscribe(STATE_TOPIC, (topic, text) => {

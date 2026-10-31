@@ -25,12 +25,21 @@ So nothing here opens a MIDI port: PLUGIN.MIDI is the only port owner.
 
 This module holds only the translation; the paho client is built in
 `connect()` and passed in, so the gateway is tested with a fake client.
+
+THE TOPICS AND THE LOGIN ARE THE CONTRACT'S (PLAN-3433.01): every topic below
+is minted by `apkaudio_contracts.families` and the session authenticates with
+`apkaudio_contracts.broker_auth` (APK_MQTT_USERNAME / APK_MQTT_PASSWORD), so a
+broker under the operator ACL lets the gateway in. The package is the
+installed one (`pip install <checkout>/contracts/python`), else the nearest
+ancestor's `contracts/python` — in the monorepo that is the root's.
 """
 
 from __future__ import annotations
 
 import json
+import os
 import re
+import sys
 import threading
 import time
 from typing import Callable
@@ -40,7 +49,34 @@ import mido
 import midiParser
 from midiParser import Direction
 
-ROOT = "APK.audio/System/Protocols/midi/Device"
+
+def _contracts_on_path() -> None:
+    """Installed apkaudio_contracts, else the checkout's own contracts/python."""
+    try:
+        import apkaudio_contracts  # noqa: F401
+        return
+    except ImportError:
+        pass
+    folder = os.path.dirname(os.path.abspath(__file__))
+    while True:
+        candidate = os.path.join(folder, "contracts", "python")
+        if os.path.isdir(os.path.join(candidate, "apkaudio_contracts")):
+            sys.path.insert(0, candidate)
+            return
+        parent = os.path.dirname(folder)
+        if parent == folder:
+            return
+        folder = parent
+
+
+_contracts_on_path()
+from apkaudio_contracts import broker_auth  # noqa: E402
+from apkaudio_contracts import families  # noqa: E402
+
+# PLUGIN.MIDI's retained device tree (legacy family `midiDeviceTree`).
+ROOT = families.topic("protocols", proto="midi", path=["Device"])
+# Where the surface state goes when config.ini names no [Bus] STATE_TOPIC.
+STATE_TOPIC_DEFAULT = families.topic("gui", segments=["Display", "MIDI_CSV_Writer"])
 INPUT = ROOT + "/Input"
 OUTPUT = ROOT + "/Output"
 
@@ -237,12 +273,14 @@ class BusGateway:
         return published
 
 
-def connect(host: str, port: int, client_id: str):
+def connect(host: str, port: int, client_id: str, env=None):
     """A paho client on either API generation (1.x / 2.x), the same callback
-    shape the plugin runner uses."""
+    shape the plugin runner uses, logged in from APK_MQTT_USERNAME/_PASSWORD
+    when the environment sets them (else anonymous, as broker_auth rules)."""
     import paho.mqtt.client as mqtt
     version = getattr(mqtt, "CallbackAPIVersion", None)
     client = mqtt.Client(version.VERSION2, client_id=client_id) if version else mqtt.Client(client_id=client_id)
+    print(f"midiCSVwriter: bus {host}:{port} {broker_auth.apply(client, env)}", flush=True)
     client.reconnect_delay_set(min_delay=1, max_delay=30)
     client.connect_async(host, port)
     return client
