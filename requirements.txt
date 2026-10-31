@@ -1,0 +1,5 @@
+# CAPTURE.midiCSVwriter gateway — pip install -r requirements.txt
+paho-mqtt==2.1.0      # bus transport (default): PLUGIN.MIDI topics
+mido==1.3.3           # message model for both transports
+python-rtmidi==1.5.8  # only for --transport mido (opens ALSA ports here)
+pytest==9.0.2         # tests: python3 -m pytest -q scripts

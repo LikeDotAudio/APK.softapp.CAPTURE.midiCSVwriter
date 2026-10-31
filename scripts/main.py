@@ -16,7 +16,12 @@ from midiParser import Direction
 UPDATE_PERIOD = 0.5  # Seconds
 POLL_PERIOD = 0.01  # Seconds
 stop_flag = Event()
-DEFAULT_TABLE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "default", "default_table.csv")
+SCRIPTS = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(SCRIPTS)
+DEFAULT_TABLE = os.path.join(SCRIPTS, "default", "default_table.csv")
+ROW_SCHEMA = os.path.join(SCRIPTS, "default", "rows.json")
+# config.ini is per machine and untracked; config.ini.example is the tracked default.
+CONFIG_FILES = (os.path.join(REPO, "config.ini"), os.path.join(REPO, "config.ini.example"))
 
 UPDATE_LCD_CONSTANT = 0x66
 LCD_POSITION_INDEX = 5
@@ -140,8 +145,39 @@ def lcd_segment_to_cell(state: list[list[str]], position: int) -> Cell | None:
     return Cell(lcd_row_index, lcd_column_index)
 
 
+def initial_messages(state: list[list[str]]) -> list:
+    """The messages that put the surface back where the table says it was:
+    faders from `pitchwheel_0`, button LEDs from every `note_led_on_<n>` row
+    (0..15 covers notes 0..127), knob LEDs from `control_change_6`.
+    :param state: The state to read from
+    :return: mido messages, in send order
+    """
+    messages = []
+    fader_row_index = midiParser.get_row_index("pitchwheel_0", state)
+    if fader_row_index is not None:
+        fader_row = state[fader_row_index]
+        for column in range(midiParser.ROW_SIZE):
+            messages.append(mido.Message("pitchwheel", channel=column, pitch=int(fader_row[column])))
+
+    for led in range(128 // midiParser.ROW_SIZE):
+        led_row_index = midiParser.get_row_index("note_led_on_" + str(led), state)
+        if led_row_index is not None:
+            led_row = state[led_row_index]
+            for column in range(midiParser.ROW_SIZE):
+                messages.append(mido.Message("note_on", note=column + led * midiParser.ROW_SIZE,
+                                             velocity=int(led_row[column])))
+
+    knob_led_index = midiParser.get_row_index("control_change_6", state)
+    if knob_led_index is not None:
+        knob_led_row = state[knob_led_index]
+        for column in range(midiParser.ROW_SIZE):
+            messages.append(mido.Message("control_change", control=column + 6 * midiParser.ROW_SIZE,
+                                         value=int(knob_led_row[column])))
+    return messages
+
+
 def init_device_from_state(state: list[list[str]], output_port_name: str) -> None:
-    """Sets all faders and LEDs to the values in the state
+    """Sets all faders and LEDs to the values in the state (mido transport)
     :param state: The state to read from
     :param output_port_name: The name of the output port to write to
     """
@@ -151,41 +187,8 @@ def init_device_from_state(state: list[list[str]], output_port_name: str) -> Non
     except Exception as e:
         print(f"Could not open output port {output_port_name}: {e}")
         return
-
-    # faders
-    fader_row_index = midiParser.get_row_index("pitchwheel_0", state)
-    if fader_row_index is not None:
-        fader_row = state[fader_row_index]
-        for column in range(midiParser.ROW_SIZE):
-            value = int(fader_row[column])
-            message = mido.Message("pitchwheel")
-            message.channel = column
-            message.pitch = value
-            output_port.send(message)
-
-    # button leds — every note_led_on_<n> row the table holds (0..15 covers notes 0..127)
-    for led in range(128 // midiParser.ROW_SIZE):
-        led_row_index = midiParser.get_row_index("note_led_on_" + str(led), state)
-        if led_row_index is not None:
-            led_row = state[led_row_index]
-            for column in range(midiParser.ROW_SIZE):
-                value = int(led_row[column])
-                message = mido.Message("note_on")
-                message.note = column + led * midiParser.ROW_SIZE
-                message.velocity = value
-                output_port.send(message)
-
-    # knob leds
-    knob_led_index = midiParser.get_row_index("control_change_6", state)
-    if knob_led_index is not None:
-        knob_led_row = state[knob_led_index]
-        for column in range(midiParser.ROW_SIZE):
-            value = int(knob_led_row[column])
-            message = mido.Message("control_change")
-            message.control = column + 6 * midiParser.ROW_SIZE
-            message.value = value
-            output_port.send(message)
-
+    for message in initial_messages(state):
+        output_port.send(message)
     output_port.close()
 
 
@@ -201,17 +204,33 @@ def update_csv(csv_path: str, state: list[list[str]], period: float) -> None:
         time.sleep(period)
 
 
-def load_devices(config: configparser.ConfigParser) -> list[dict]:
+def resolve(path: str, base: str = REPO) -> str:
+    """A config path, relative to the repo folder (never the working directory)."""
+    return path if os.path.isabs(path) else os.path.join(base, path)
+
+
+def read_config(path: str | None = None) -> tuple[configparser.ConfigParser, str]:
+    """config.ini beside the repo, else the tracked config.ini.example."""
+    config = configparser.ConfigParser()
+    for candidate in ([path] if path else CONFIG_FILES):
+        if candidate and os.path.exists(candidate):
+            config.read(candidate)
+            return config, candidate
+    raise FileNotFoundError("no config: copy config.ini.example to config.ini")
+
+
+def load_devices(config: configparser.ConfigParser, base: str = REPO) -> list[dict]:
     """Reads every configured device and its state table before any thread starts,
     so a bad entry fails the whole start instead of stranding the threads of the
     devices before it. A table that does not exist yet is seeded from DEFAULT_TABLE.
+    Table paths are relative to `base` (the repo folder), not the working directory.
     :param config: The parsed config.ini
     :return: One dict per device: csv_path, state and the four port names
     """
     device_count = int(config.get("MIDI", "DEVICE_COUNT", fallback="0"))
     devices = []
     for n in range(device_count):
-        csv_path = config.get("Paths", f"PATH_TO_CSV_FILE_{n}")
+        csv_path = resolve(config.get("Paths", f"PATH_TO_CSV_FILE_{n}"), base)
         if not os.path.exists(csv_path):
             print(f"Device {n}: {csv_path} not found, seeding it from {DEFAULT_TABLE}")
             shutil.copyfile(DEFAULT_TABLE, csv_path)
@@ -228,37 +247,63 @@ def load_devices(config: configparser.ConfigParser) -> list[dict]:
     return devices
 
 
-if __name__ == "__main__":
-    config = configparser.ConfigParser()
-    config.read("config.ini")
-
-    devices = load_devices(config)  # raises here, before any thread exists
+def run_mido(devices: list[dict]) -> list[Thread]:
+    """The fallback transport: this process opens the ports itself. Needed only
+    for HUI LCD SysEx until PLUGIN.MIDI carries SysEx; it cannot run beside
+    Plugin-MIDI on the same ALSA ports."""
     threads = []
-
     for device in devices:
         csv_path, state = device["csv_path"], device["state"]
-        midi_read, midi_write = device["midi_read"], device["midi_write"]
-        rtp_midi_read, rtp_midi_write = device["rtp_midi_read"], device["rtp_midi_write"]
+        init_device_from_state(state, device["midi_write"])
+        threads += [
+            Thread(target=handle_midi_input,
+                   args=(device["midi_read"], device["rtp_midi_write"], state, Direction.OUTGOING)),
+            Thread(target=handle_midi_input,
+                   args=(device["rtp_midi_read"], device["midi_write"], state, Direction.INCOMING)),
+            Thread(target=update_csv, args=(csv_path, state, UPDATE_PERIOD)),
+        ]
+    for thread in threads:
+        thread.start()
+    return threads
 
-        init_device_from_state(state, midi_write)
 
-        hui_input_thread = Thread(
-            target=handle_midi_input,
-            args=(midi_read, rtp_midi_write, state, Direction.OUTGOING),
-        )
-        rtp_input_thread = Thread(
-            target=handle_midi_input,
-            args=(rtp_midi_read, midi_write, state, Direction.INCOMING),
-        )
-        csv_writer = Thread(
-            target=update_csv, args=(csv_path, state, UPDATE_PERIOD)
-        )
+def run_bus(devices: list[dict], config: configparser.ConfigParser) -> list[Thread]:
+    """The default transport: PLUGIN.MIDI owns the ports, this is the HUI
+    translator on its topics (bus_transport.py)."""
+    import bus_transport
 
-        hui_input_thread.start()
-        rtp_input_thread.start()
-        csv_writer.start()
+    host = os.environ.get("MQTT_HOST") or config.get("Bus", "BROKER_HOST", fallback="localhost")
+    port = int(os.environ.get("MQTT_PORT") or config.get("Bus", "BROKER_PORT", fallback="1883"))
+    state_topic = config.get("Bus", "STATE_TOPIC", fallback="APK.audio/Gui/Display/MIDI_CSV_Writer")
 
-        threads.extend([hui_input_thread, rtp_input_thread, csv_writer])
+    def write_tables():
+        for device in devices:
+            csvWriter.write_state(device["csv_path"], device["state"])
+
+    thread = Thread(target=bus_transport.run,
+                    args=(devices, update_state, initial_messages, host, port, state_topic, stop_flag,
+                          UPDATE_PERIOD, write_tables))
+    thread.start()
+    return [thread]
+
+
+def parse_args(argv=None):
+    import argparse
+    parser = argparse.ArgumentParser(description="HUI surface <-> rtpMIDI gateway, state in a CSV table")
+    parser.add_argument("--config", help="config file (default: config.ini, else config.ini.example, beside the repo)")
+    parser.add_argument("--transport", choices=("bus", "mido"),
+                        help="bus = PLUGIN.MIDI's topics (default, from [Transport] MODE); mido = open the ports here")
+    return parser.parse_args(argv)
+
+
+if __name__ == "__main__":
+    args = parse_args()
+    config, config_path = read_config(args.config)
+    print(f"config: {config_path}")
+    transport = args.transport or config.get("Transport", "MODE", fallback="bus")
+
+    devices = load_devices(config, os.path.dirname(os.path.abspath(config_path)))  # raises before any thread
+    threads = run_bus(devices, config) if transport == "bus" else run_mido(devices)
 
     try:
         while True:

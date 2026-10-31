@@ -1,0 +1,29 @@
+# CAPTURE.midiCSVwriter — copy to config.ini (untracked, per machine) and edit.
+# Paths are relative to this folder, not the working directory.
+
+[Transport]
+# bus  = talk through PLUGIN.MIDI's topics (APK.audio/System/Protocols/midi/Device/…);
+#        the port names below are matched against its retained Dev{n}/name topics.
+# mido = open the ports in this process (needed only for HUI LCD SysEx until
+#        PLUGIN.MIDI carries SysEx; cannot share ALSA ports with Plugin-MIDI).
+MODE = bus
+
+[Bus]
+# MQTT_HOST / MQTT_PORT in the environment override these.
+BROKER_HOST = localhost
+BROKER_PORT = 1883
+# Retained surface state goes to <STATE_TOPIC>/Device<n>/state (JSON).
+STATE_TOPIC = APK.audio/Gui/Display/MIDI_CSV_Writer
+
+[Paths]
+PATH_TO_CSV_FILE_0 = hui_data.csv
+PATH_TO_CSV_FILE_1 = hui_data_1.csv
+
+[MIDI]
+# Port names exactly as PLUGIN.MIDI publishes them (…/Dev{n}/name) or, with
+# MODE = mido, as mido.get_input_names() / get_output_names() print them.
+DEVICE_COUNT = 1
+MIDI_DEVICE_INPUT_PORT_0 = HUI surface in
+MIDI_DEVICE_OUTPUT_PORT_0 = HUI surface out
+RTPMIDI_INPUT_PORT_0 = rtpMIDI session in
+RTPMIDI_OUTPUT_PORT_0 = rtpMIDI session out

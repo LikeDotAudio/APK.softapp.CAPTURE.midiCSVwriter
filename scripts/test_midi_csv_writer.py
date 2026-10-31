@@ -1,12 +1,10 @@
 # CAPTURE.midiCSVwriter — HUI/MCU surface ↔ rtpMIDI pass-through, state kept in a CSV table — unit tests
 
 import os
-import sys
 import tempfile
 import pytest
 
-# Ensure scripts directory is on sys.path
-sys.path.insert(0, os.path.dirname(__file__))
+# pytest's default (prepend) import mode puts this folder on sys.path itself.
 
 from Cell import Cell
 import csvReader

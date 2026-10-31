@@ -1,2 +1,5 @@
 __pycache__/
 .pytest_cache/
+# per machine / live state, never tracked (seeded from config.ini.example and scripts/default/default_table.csv)
+config.ini
+hui_data*.csv
