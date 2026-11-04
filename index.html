@@ -249,6 +249,7 @@
       background: #191c23;
     }
   </style>
+  <link rel="stylesheet" href="vendor/apk-table/apk-table.css">
 </head>
 <body>
   <header>
@@ -267,17 +268,19 @@
     <div class="raw-table-container">
       <div class="raw-table-header">HUI CSV State Table Inspector (<span id="csv-filename">hui_data.csv</span>)</div>
       <div style="overflow-x: auto;">
-        <table id="csv-table">
-          <!-- Raw CSV table rendered here -->
-        </table>
+        <div id="csv-table" class="apk-table-host"></div>
       </div>
     </div>
   </main>
 
   <script src="vendor/apk-contracts/apk-contracts.global.js"></script>
+  <!-- THE ONE TABLE (FrontEnd/shared/apk-table.*, vendored; check.sh webshared) -->
+  <script src="vendor/apk-table/apk-table.js"></script>
+  <script src="js/csv-table.js"></script>
   <script src="/FrontEnd/shared/apk-bus.js"></script>
   <script>
     const CSV_URL = './hui_data.csv';
+    const csvTable = csvStateTable(document.getElementById('csv-table'));
 
     function initGrid() {
       const grid = document.getElementById('surface-grid');
@@ -350,17 +353,7 @@
       if (!matrix || matrix.length === 0) return;
 
       // Render raw CSV table inspector
-      const tableElem = document.getElementById('csv-table');
-      tableElem.innerHTML = '';
-      matrix.forEach((row, rIdx) => {
-        const tr = document.createElement('tr');
-        row.forEach(cell => {
-          const cellElem = document.createElement(rIdx === 0 ? 'th' : 'td');
-          cellElem.innerText = cell;
-          tr.appendChild(cellElem);
-        });
-        tableElem.appendChild(tr);
-      });
+      csvTable.show(matrix);
 
       // Find specific row indices by row identifier (last column)
       let pitchRowIdx = -1;
