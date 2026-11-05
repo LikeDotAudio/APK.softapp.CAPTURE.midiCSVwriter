@@ -505,6 +505,7 @@
       return [HEADER].concat(Object.keys(rows).map(name => rows[name].concat([name])));
     }
 
+    if (SDK) SDK.inheritTheme();   // framed in an OS window: wear the desk's --apk-* tokens
     if (SDK) SDK.describe({
       name: 'MIDI HUI CSV Surface',
       does: 'Draws the eight HUI channel strips (fader, REC/SOLO/MUTE/SEL LEDs, two LCD lines) and the raw state table the MIDI gateway writes.',
