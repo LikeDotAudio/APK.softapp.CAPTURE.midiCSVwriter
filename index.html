@@ -278,9 +278,25 @@
   <script src="vendor/apk-table/apk-table.js"></script>
   <script src="js/csv-table.js"></script>
   <script src="/FrontEnd/shared/apk-bus.js"></script>
+  <script src="vendor/apk-softapp/apk-softapp.js"></script>
   <script>
     const CSV_URL = './hui_data.csv';
     const csvTable = csvStateTable(document.getElementById('csv-table'));
+    const SDK = window.APKSoftapp;
+    let csvCard = null;   // the one "CSV not readable" card, removed when the CSV reads again
+    let csvMuted = false; // Dismissed: stay quiet until the CSV reads cleanly again
+
+    /* One card per fault (the SDK folds repeats), cleared when the read recovers,
+       so a 500 ms poll that keeps failing is one card, not a flood. */
+    function csvProblem(p) {
+      if (!SDK || csvMuted) return;
+      csvCard = SDK.showProblem(p, { onRetry: () => { csvMuted = false; fetchCSV(); }, onClose: () => { csvMuted = true; } });
+    }
+    function csvRecovered() {
+      if (csvCard && csvCard.remove) csvCard.remove();
+      csvCard = null;
+      csvMuted = false;
+    }
 
     function initGrid() {
       const grid = document.getElementById('surface-grid');
@@ -337,15 +353,22 @@
     async function fetchCSV() {
       try {
         const response = await fetch(CSV_URL + '?t=' + Date.now());
-        if (!response.ok) throw new Error('HTTP ' + response.status);
+        if (!response.ok) throw Object.assign(new Error('HTTP ' + response.status),
+          { ok: false, status: response.status, statusText: response.statusText, url: CSV_URL });
         const csvText = await response.text();
         const matrix = parseCSV(csvText);
         renderMatrix(matrix);
         document.getElementById('beacon').style.backgroundColor = '#33ff66';
         document.getElementById('last-updated').innerText = 'Updated: ' + new Date().toLocaleTimeString();
+        if (!csvCard || csvCard.dataset.kind !== 'rows') csvRecovered();
       } catch (err) {
         document.getElementById('beacon').style.backgroundColor = '#ff3344';
         document.getElementById('last-updated').innerText = 'Offline / Error loading CSV';
+        if (SDK) {
+          const p = SDK.explain(err, { subject: 'hui_data.csv' });
+          if (p.code === 'http_not_found') p.fix = ['Start the gateway (scripts/main.py): it writes hui_data.csv beside this page ([Paths] PATH_TO_CSV_FILE_0 in config.ini).'].concat(p.fix);
+          csvProblem(p);
+        }
       }
     }
 
@@ -371,6 +394,16 @@
         if (label === 'lcd_line_1') lcd1RowIdx = rIdx;
         BUTTONS.forEach(([name, row]) => { if (label === row) buttonRowIdx[name] = rIdx; });
       });
+
+      /* A table with none of the rows the strips draw from is the wrong file (or
+         the label column moved): say which field is missing instead of a blank surface. */
+      if (SDK && !csvMuted && pitchRowIdx === -1 && lcd0RowIdx === -1 && lcd1RowIdx === -1 && !Object.keys(buttonRowIdx).length) {
+        csvCard = SDK.showProblem('bad_input', { subject: csvTimer ? 'hui_data.csv' : 'surface state (bus)',
+          detail: 'no row is labelled pitchwheel_0, lcd_line_0, lcd_line_1 or note_led_on_0..3 in the last column',
+          fix: ['Point the gateway at the HUI surface ([MIDI] ports in config.ini) so it writes the HUI rows, or check the CSV is the HUI table (label in the last column).'],
+          onRetry: () => { csvMuted = false; fetchCSV(); }, onClose: () => { csvMuted = true; } });
+        if (csvCard) csvCard.dataset.kind = 'rows';
+      } else if (csvCard && csvCard.dataset.kind === 'rows') csvRecovered();
 
       // Update Channel Strips
       for (let ch = 0; ch < 8; ch++) {
@@ -421,6 +454,21 @@
       return [HEADER].concat(Object.keys(rows).map(name => rows[name].concat([name])));
     }
 
+    if (SDK) SDK.describe({
+      name: 'MIDI HUI CSV Surface',
+      does: 'Draws the eight HUI channel strips (fader, REC/SOLO/MUTE/SEL LEDs, two LCD lines) and the raw state table the MIDI gateway writes.',
+      inputs: [
+        { name: 'Surface state (bus)', from: 'the gateway\'s retained JSON state; when it arrives the CSV poll stops', kind: 'bus', topic: STATE_TOPIC || 'Gui/Display/MIDI_CSV_Writer/Device0/state' },
+        { name: 'hui_data.csv', from: './hui_data.csv beside this page, polled every 500 ms when there is no bus', kind: 'file' }
+      ],
+      outputs: [
+        { name: 'Channel strips', to: 'the eight strips on this page (fader position, lit LEDs, LCD text)' },
+        { name: 'State table', to: 'the HUI CSV State Table Inspector' }
+      ],
+      controls: [{ name: 'Refresh Now', how: 'Click to read hui_data.csv again at once' }],
+      problems: ['http_not_found', 'fetch_failed', 'bad_input', 'bad_json']
+    });
+
     initGrid();
     fetchCSV();
     let csvTimer = setInterval(fetchCSV, 500);
@@ -430,7 +478,12 @@
         if (!bus) return;                                  // no broker here: keep the CSV poll
         bus.subscribe(STATE_TOPIC, (topic, text) => {
           let doc;
-          try { doc = JSON.parse(text); } catch (e) { return; }
+          try { doc = JSON.parse(text); }
+          catch (e) {
+            if (SDK) SDK.showProblem('bad_json', { subject: STATE_TOPIC, detail: e.message,
+              fix: ['The gateway (scripts/bus_transport.py) publishes {device, surface, rows}; restart it if another publisher shares this topic.'] });
+            return;
+          }
           if (csvTimer) { clearInterval(csvTimer); csvTimer = null; }
           renderMatrix(matrixFromState(doc));
           document.getElementById('beacon').style.backgroundColor = '#33ff66';
