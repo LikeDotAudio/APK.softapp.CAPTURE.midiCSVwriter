@@ -92,6 +92,19 @@ def test_daw_led_goes_to_surface_and_lands_in_led_row():
     assert state[midiParser.get_row_index("note_led_on_0", state)][2] == "64"
 
 
+def test_page_press_goes_to_rtp_like_a_surface_press():
+    gw, sent = wired_gateway("Gui/Display/MIDI_CSV_Writer")
+    assert "Gui/Display/MIDI_CSV_Writer/+/press" in gw.subscriptions()
+    gw.on_publish("Gui/Display/MIDI_CSV_Writer/Device0/press", '{"note": 94, "velocity": 127}')
+    assert sent == [(f"{OUT}/Dev6/Channel1/Note/94", "127", False)]
+    state = gw.devices[0]["state"]
+    assert state[midiParser.get_row_index("note_on_11", state)][6] == "127"
+    # Garbage and an unknown device are swallowed, not forwarded.
+    gw.on_publish("Gui/Display/MIDI_CSV_Writer/Device0/press", "not json")
+    gw.on_publish("Gui/Display/MIDI_CSV_Writer/Device9/press", '{"note": 94}')
+    assert len(sent) == 1
+
+
 def test_unknown_port_and_unresolved_target_send_nothing():
     gw, sent = wired_gateway()
     gw.on_publish(f"{IN}/Dev9/Channel1/Note/2", "64")   # no name known for Dev9

@@ -248,12 +248,44 @@
     tr:nth-child(even) {
       background: #191c23;
     }
+    /* ---- identity badge: the device's name, typed by whoever owns it */
+    .identity-badge {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 3px 10px; border: 1px solid #3a4250; border-radius: 999px;
+      background: #171a21; font-size: 0.8rem; font-weight: 600;
+    }
+    .identity-badge input {
+      background: transparent; border: none; outline: none; color: var(--text-main);
+      font: inherit; width: 16ch; min-width: 6ch;
+    }
+    .identity-badge:focus-within { border-color: var(--accent-color); }
+    .identity-badge input::placeholder { color: var(--text-muted); font-weight: 400; }
+
+    /* ---- transport: lit from what the DAW sent back, pressed through the gateway */
+    .transport {
+      display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+      background: var(--card-bg); border: 1px solid #2a303c; border-radius: 6px;
+      padding: 10px 14px; margin-bottom: 20px;
+    }
+    .transport-label { font-size: 0.75rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.5px; margin-right: 6px; }
+    .tp-btn { font-size: 1.1rem; min-width: 52px; padding: 6px 12px; }
+    .tp-btn small { display: block; font-size: 0.6rem; color: var(--text-muted); letter-spacing: 0.5px; }
+    .tp-btn.lit { background: var(--accent-color); color: #111; border-color: var(--accent-color); box-shadow: 0 0 8px var(--accent-color); }
+    .tp-btn.lit small { color: #111; }
+    .tp-btn.lit.rec { background: var(--led-red); border-color: var(--led-red); box-shadow: 0 0 8px var(--led-red); color: #fff; }
+    .tp-btn.lit.play { background: var(--led-green); border-color: var(--led-green); box-shadow: 0 0 8px var(--led-green); }
+    .tp-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .tp-btn:active:not(:disabled) { transform: translateY(1px); }
   </style>
   <link rel="stylesheet" href="vendor/apk-table/apk-table.css">
 </head>
 <body>
   <header>
-    <h1><span class="status-beacon" id="beacon"></span> MIDI HUI CSV Surface Interface</h1>
+    <h1><span class="status-beacon" id="beacon"></span> MIDI HUI CSV Surface Interface
+      <label class="identity-badge" title="This surface's name — saved here and shared on the bus">🏷️
+        <input id="device-name" type="text" maxlength="40" placeholder="Name this device" spellcheck="false">
+      </label>
+    </h1>
     <div class="controls">
       <span id="last-updated" style="font-size: 0.8rem; color: var(--text-muted);">Updating...</span>
       <button onclick="fetchCSV()">Refresh Now</button>
@@ -261,6 +293,17 @@
   </header>
 
   <main>
+    <div class="transport" id="transport">
+      <span class="transport-label">Transport</span>
+      <!-- Mackie-layout notes: 86 cycle, 91 rewind, 92 fast forward, 93 stop, 94 play, 95 record -->
+      <button class="tp-btn" data-note="91" data-row="note_led_on_11" data-col="3">⏪<small>REW</small></button>
+      <button class="tp-btn" data-note="92" data-row="note_led_on_11" data-col="4">⏩<small>FFWD</small></button>
+      <button class="tp-btn" data-note="93" data-row="note_led_on_11" data-col="5">⏹️<small>STOP</small></button>
+      <button class="tp-btn play" data-note="94" data-row="note_led_on_11" data-col="6">▶️<small>PLAY</small></button>
+      <button class="tp-btn rec" data-note="95" data-row="note_led_on_11" data-col="7">⏺️<small>REC</small></button>
+      <button class="tp-btn" data-note="86" data-row="note_led_on_10" data-col="6">🔁<small>CYCLE</small></button>
+    </div>
+
     <div class="surface-grid" id="surface-grid">
       <!-- Channel strips 1-8 generated dynamically -->
     </div>
@@ -435,6 +478,14 @@
           document.getElementById(`lcd-1-${ch}`).innerText = matrix[lcd1RowIdx][ch] || '';
         }
       }
+
+      // Transport: lit while the DAW's LED for that note is on.
+      const byLabel = {};
+      matrix.forEach(row => { byLabel[row[row.length - 1]] = row; });
+      document.querySelectorAll('.tp-btn').forEach(btn => {
+        const row = byLabel[btn.dataset.row];
+        btn.classList.toggle('lit', !!row && (parseInt(row[+btn.dataset.col], 10) || 0) > 0);
+      });
     }
 
     /* THE BUS FIRST, THE CSV AS FALLBACK. The gateway publishes each surface's
@@ -465,7 +516,11 @@
         { name: 'Channel strips', to: 'the eight strips on this page (fader position, lit LEDs, LCD text)' },
         { name: 'State table', to: 'the HUI CSV State Table Inspector' }
       ],
-      controls: [{ name: 'Refresh Now', how: 'Click to read hui_data.csv again at once' }],
+      controls: [
+        { name: 'Refresh Now', how: 'Click to read hui_data.csv again at once' },
+        { name: 'Transport', how: 'REW / FFWD / STOP / PLAY / REC / CYCLE — published to Device0/press, the gateway sends them to the DAW; lit from the DAW\'s LEDs', kind: 'bus', topic: 'Gui/Display/MIDI_CSV_Writer/Device0/press' },
+        { name: 'Device name', how: 'Type a name in the 🏷️ badge; saved here and retained on Device0/name', kind: 'bus', topic: 'Gui/Display/MIDI_CSV_Writer/Device0/name' }
+      ],
       problems: ['http_not_found', 'fetch_failed', 'bad_input', 'bad_json']
     });
 
@@ -473,9 +528,60 @@
     fetchCSV();
     let csvTimer = setInterval(fetchCSV, 500);
 
+    /* TRANSPORT PRESSES go through the gateway: it subscribes
+       <STATE_TOPIC parent>/Device0/press and forwards {note, velocity} to the
+       DAW exactly as a press on the surface (scripts/bus_transport.py
+       on_press). Press then release, the way a hardware button speaks. With no
+       bus the buttons only show state. */
+    const DEVICE_TOPIC = (leaf) => window.APKContracts
+      ? APKContracts.Topics.gui.topic(['Display', 'MIDI_CSV_Writer', 'Device0', leaf]) : null;
+    let liveBus = null;
+    function setTransportEnabled(on) {
+      document.querySelectorAll('.tp-btn').forEach(b => {
+        b.disabled = !on;
+        b.title = on ? 'Press on the surface, sent to the DAW' : 'Needs the bus — the gateway carries presses to the DAW';
+      });
+    }
+    setTransportEnabled(false);
+    document.querySelectorAll('.tp-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        if (!liveBus) return;
+        const note = +btn.dataset.note;
+        liveBus.publish(DEVICE_TOPIC('press'), { note, velocity: 127 });
+        setTimeout(() => liveBus.publish(DEVICE_TOPIC('press'), { note, velocity: 0 }), 80);
+      });
+    });
+
+    /* IDENTITY: the name the owner gives this surface. Kept in this browser,
+       and retained on the bus at Device0/name so every page showing this
+       surface shows the same name. */
+    const nameInput = document.getElementById('device-name');
+    const NAME_KEY = 'midicsv.device0.name';
+    try { nameInput.value = localStorage.getItem(NAME_KEY) || ''; } catch (e) { /* no storage */ }
+    function showName(name) {
+      if (document.activeElement !== nameInput) nameInput.value = name;
+      document.title = name ? name + ' — MIDI HUI Surface' : 'MIDI HUI CSV Surface Interface';
+    }
+    showName(nameInput.value);
+    function saveName() {
+      const name = nameInput.value.trim();
+      try { localStorage.setItem(NAME_KEY, name); } catch (e) { /* no storage */ }
+      showName(name);
+      if (liveBus && DEVICE_TOPIC('name')) liveBus.publish(DEVICE_TOPIC('name'), name, { retain: true });
+    }
+    nameInput.addEventListener('change', saveName);
+    nameInput.addEventListener('keydown', e => { if (e.key === 'Enter') nameInput.blur(); });
+
     if (window.APKBus && STATE_TOPIC) {
       APKBus.connect({ clientId: 'midicsv-' + Math.random().toString(16).slice(2) }).then(bus => {
         if (!bus) return;                                  // no broker here: keep the CSV poll
+        liveBus = bus;
+        setTransportEnabled(true);
+        bus.subscribe(DEVICE_TOPIC('name'), (topic, text) => {
+          const name = String(text || '').trim();
+          try { localStorage.setItem(NAME_KEY, name); } catch (e) { /* no storage */ }
+          showName(name);
+        });
         bus.subscribe(STATE_TOPIC, (topic, text) => {
           let doc;
           try { doc = JSON.parse(text); }

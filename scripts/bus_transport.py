@@ -210,11 +210,42 @@ class BusGateway:
         self._published_state: dict[int, str] = {}
 
     def subscriptions(self) -> list[str]:
-        return [INPUT + "/#", OUTPUT + "/+/name"]
+        subs = [INPUT + "/#", OUTPUT + "/+/name"]
+        if self.state_topic:
+            subs.append(f"{self.state_topic}/+/press")
+        return subs
+
+    def on_press(self, topic: str, payload: str) -> bool:
+        """A button pressed on the PAGE (`<state_topic>/Device{n}/press`, JSON
+        `{"note": 94, "velocity": 127}`) is a press on the surface: it goes to
+        the DAW side and lands in the note_on row, exactly as the hardware's
+        would. The transport bar sends press then release (velocity 0).
+        True when the topic was a press (handled or refused)."""
+        if not self.state_topic or not topic.startswith(self.state_topic + "/Device") \
+                or not topic.endswith("/press"):
+            return False
+        try:
+            n = int(topic[len(self.state_topic) + len("/Device"):-len("/press")])
+            doc = json.loads(payload)
+            note, velocity = int(doc["note"]), int(doc.get("velocity", 127))
+            channel = int(doc.get("channel", 0))
+        except (ValueError, KeyError, TypeError):
+            return True
+        if not 0 <= n < len(self.devices):
+            return True
+        device = self.devices[n]
+        msg = mido.Message("note_on", channel=max(0, min(15, channel)),
+                           note=note & 0x7F, velocity=velocity & 0x7F)
+        with self.lock:
+            self.update_state(device["state"], msg, Direction.OUTGOING)
+        self.send(device["rtp_midi_write"], msg)
+        return True
 
     def on_publish(self, topic: str, payload: str) -> None:
         """One bus publish in: resolve ports, translate, update state, forward."""
         if self.ports.observe(topic, payload):
+            return
+        if self.on_press(topic, payload):
             return
         parsed = topic_to_message(topic, payload)
         if parsed is None:
