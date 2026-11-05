@@ -43,6 +43,10 @@ SysEx — the HUI LCD lines — crosses whole as hex `F0 … F7` on `…/Input/D
 
 `index.html` draws eight strips: two LCD lines, REC/SOLO/MUTE/SEL lit from `note_led_on_0…3` (notes 0–31: REC 0–7, SOLO 8–15, MUTE 16–23, SEL 24–31), and a fader from `pitchwheel_0`; below them the raw table. It polls the CSV every 500 ms and turns its beacon red on a failed fetch. Where a broker is reachable (`/FrontEnd/shared/apk-bus.js`) it subscribes the retained `…/MIDI_CSV_Writer/Device0/state` instead and stops polling.
 
+**Transport.** A bar above the strips: ⏪ REW 91, ⏩ FFWD 92, ⏹️ STOP 93, ▶️ PLAY 94, ⏺️ REC 95, 🔁 CYCLE 86 (Mackie layout). Each button is lit from `note_led_on_11` (columns 3–7) or `note_led_on_10` (column 6). With a bus, a click publishes `{note, velocity: 127}` and then `{note, velocity: 0}` 80 ms later to `…/MIDI_CSV_Writer/Device0/press`. The gateway subscribes `<STATE_TOPIC>/+/press` and `BusGateway.on_press()` treats each one as a surface press: OUTGOING, written to the `note_on` row, and forwarded to the device's `rtp_midi_write`. Bad JSON and unknown devices are swallowed. Without a bus the buttons are disabled.
+
+**Identity badge.** The 🏷️ field in the header names the surface. It is kept in `localStorage` (`midicsv.device0.name`) and published retained on `…/MIDI_CSV_Writer/Device0/name`. Every page that is subscribed picks it up, and the browser tab's title follows it.
+
 ## Files
 
 | File | Role |
