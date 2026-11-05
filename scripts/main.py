@@ -1,4 +1,12 @@
 # CAPTURE.midiCSVwriter — HUI/MCU surface ↔ rtpMIDI pass-through, state kept in a CSV table
+#
+# Run as a script, a common mistake (mido or paho-mqtt not installed, no or a
+# wrong config.ini, a state table that is not there) prints
+# apkaudio_contracts.problems' problem_text with its fix and exits 1, not a
+# traceback: cli_problems.install() is set before the imports that might fail (ROAD-3522).
+if __name__ == "__main__":
+    import cli_problems
+    cli_problems.install()
 
 import configparser
 import os
@@ -198,13 +206,27 @@ def parse_args(argv=None):
     return parser.parse_args(argv)
 
 
+def start(args):
+    """The config, every device's table and the bus thread — or the mistake said plainly."""
+    from cli_problems import fail
+    try:
+        config, config_path = read_config(args.config)
+    except FileNotFoundError as error:
+        fail("config_invalid", detail=args.config and f"--config {args.config}: no such file" or str(error),
+             subject="config.ini", fix=["Copy config.ini.example to config.ini beside the repo (or pass --config FILE)."])
+    print(f"config: {config_path}")
+    try:
+        devices = load_devices(config, os.path.dirname(os.path.abspath(config_path)))  # raises before any thread
+        return run_bus(devices, config)   # PLUGIN.MIDI owns the ports; this only translates
+    except (configparser.Error, ValueError) as error:
+        fail("config_invalid", detail=f"{config_path}: {error}", subject=os.path.basename(config_path),
+             fix=[f"Compare {os.path.basename(config_path)} with config.ini.example: every device n needs "
+                  "PATH_TO_CSV_FILE_n and the four port names, and numbers must be numbers (MQTT_PORT too)."])
+
+
 if __name__ == "__main__":
     args = parse_args()
-    config, config_path = read_config(args.config)
-    print(f"config: {config_path}")
-
-    devices = load_devices(config, os.path.dirname(os.path.abspath(config_path)))  # raises before any thread
-    threads = run_bus(devices, config)   # PLUGIN.MIDI owns the ports; this only translates
+    threads = start(args)
 
     try:
         while True:
