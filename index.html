@@ -285,6 +285,9 @@
       <label class="identity-badge" title="This surface's name — saved here and shared on the bus">🏷️
         <input id="device-name" type="text" maxlength="40" placeholder="Name this device" spellcheck="false">
       </label>
+      <label class="identity-badge" title="Which surface this page shows — one per Device&lt;n&gt;/state the gateway retains">🎛️
+        <select id="device-pick"><option value="0">Device0</option></select>
+      </label>
     </h1>
     <div class="controls">
       <span id="last-updated" style="font-size: 0.8rem; color: var(--text-muted);">Updating...</span>
@@ -489,15 +492,22 @@
     }
 
     /* THE BUS FIRST, THE CSV AS FALLBACK. The gateway publishes each surface's
-       table retained at STATE_TOPIC (scripts/bus_transport.py, JSON
+       table retained at <root>/Device<n>/state (scripts/bus_transport.py, JSON
        {device, surface, rows: {name: [8 values]}}). Where this page has a broker
        (the shared /FrontEnd/shared/apk-bus.js finds it) it draws from that and
        stops polling; where it has none it polls ./hui_data.csv as before.
        The topic is the contract's Gui builder (vendor/apk-contracts), never
        spelled here; no bundle means no bus, and the CSV poll carries on. */
-    const STATE_TOPIC = window.APKContracts
-      ? APKContracts.Topics.gui.topic(['Display', 'MIDI_CSV_Writer', 'Device0', 'state'])
-      : null;
+    /* WHICH SURFACE: the gateway retains Device<n>/state for every surface it
+       is configured with. The picker lists each one it hears (labelled with its
+       retained name) and every topic below is keyed on the picked n. */
+    const SURFACE_ROOT = window.APKContracts
+      ? APKContracts.Topics.gui.topic(['Display', 'MIDI_CSV_Writer']) : null;
+    const DEVICE_TOPIC = (leaf, n) => window.APKContracts
+      ? APKContracts.Topics.gui.topic(['Display', 'MIDI_CSV_Writer', 'Device' + (n === undefined ? dev : n), leaf]) : null;
+    const PICK_KEY = 'midicsv.device';
+    let dev = 0;
+    try { dev = parseInt(localStorage.getItem(PICK_KEY), 10) || 0; } catch (e) { /* no storage */ }
     const HEADER = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'track'];
 
     function matrixFromState(doc) {
@@ -510,7 +520,7 @@
       name: 'MIDI HUI CSV Surface',
       does: 'Draws the eight HUI channel strips (fader, REC/SOLO/MUTE/SEL LEDs, two LCD lines) and the raw state table the MIDI gateway writes.',
       inputs: [
-        { name: 'Surface state (bus)', from: 'the gateway\'s retained JSON state; when it arrives the CSV poll stops', kind: 'bus', topic: STATE_TOPIC || 'Gui/Display/MIDI_CSV_Writer/Device0/state' },
+        { name: 'Surface state (bus)', from: 'the gateway\'s retained JSON state; when it arrives the CSV poll stops', kind: 'bus', topic: 'Gui/Display/MIDI_CSV_Writer/Device<n>/state (the picked surface)' },
         { name: 'hui_data.csv', from: './hui_data.csv beside this page, polled every 500 ms when there is no bus', kind: 'file' }
       ],
       outputs: [
@@ -519,8 +529,9 @@
       ],
       controls: [
         { name: 'Refresh Now', how: 'Click to read hui_data.csv again at once' },
-        { name: 'Transport', how: 'REW / FFWD / STOP / PLAY / REC / CYCLE — published to Device0/press, the gateway sends them to the DAW; lit from the DAW\'s LEDs', kind: 'bus', topic: 'Gui/Display/MIDI_CSV_Writer/Device0/press' },
-        { name: 'Device name', how: 'Type a name in the 🏷️ badge; saved here and retained on Device0/name', kind: 'bus', topic: 'Gui/Display/MIDI_CSV_Writer/Device0/name' }
+        { name: 'Transport', how: 'REW / FFWD / STOP / PLAY / REC / CYCLE — published to Device<n>/press for the picked surface, the gateway sends them to the DAW; lit from the DAW\'s LEDs', kind: 'bus', topic: 'Gui/Display/MIDI_CSV_Writer/Device<n>/press' },
+        { name: 'Device name', how: 'Type a name in the 🏷️ badge; saved here and retained on Device<n>/name', kind: 'bus', topic: 'Gui/Display/MIDI_CSV_Writer/Device<n>/name' },
+        { name: 'Surface', how: 'Pick which surface to show — one entry per Device<n>/state the gateway retains, labelled with its name', kind: 'bus', topic: 'Gui/Display/MIDI_CSV_Writer/+/state' }
       ],
       problems: ['http_not_found', 'fetch_failed', 'bad_input', 'bad_json']
     });
@@ -530,12 +541,10 @@
     let csvTimer = setInterval(fetchCSV, 500);
 
     /* TRANSPORT PRESSES go through the gateway: it subscribes
-       <STATE_TOPIC parent>/Device0/press and forwards {note, velocity} to the
+       <surface root>/Device<n>/press and forwards {note, velocity} to the
        DAW exactly as a press on the surface (scripts/bus_transport.py
        on_press). Press then release, the way a hardware button speaks. With no
        bus the buttons only show state. */
-    const DEVICE_TOPIC = (leaf) => window.APKContracts
-      ? APKContracts.Topics.gui.topic(['Display', 'MIDI_CSV_Writer', 'Device0', leaf]) : null;
     let liveBus = null;
     function setTransportEnabled(on) {
       document.querySelectorAll('.tp-btn').forEach(b => {
@@ -554,11 +563,12 @@
     });
 
     /* IDENTITY: the name the owner gives this surface. Kept in this browser,
-       and retained on the bus at Device0/name so every page showing this
+       and retained on the bus at Device<n>/name so every page showing this
        surface shows the same name. */
     const nameInput = document.getElementById('device-name');
-    const NAME_KEY = 'midicsv.device0.name';
-    try { nameInput.value = localStorage.getItem(NAME_KEY) || ''; } catch (e) { /* no storage */ }
+    const NAME_KEY = () => 'midicsv.device' + dev + '.name';
+    const names = {};                                   // n -> retained name
+    try { nameInput.value = localStorage.getItem(NAME_KEY()) || ''; } catch (e) { /* no storage */ }
     function showName(name) {
       if (document.activeElement !== nameInput) nameInput.value = name;
       document.title = name ? name + ' — MIDI HUI Surface' : 'MIDI HUI CSV Surface Interface';
@@ -566,35 +576,80 @@
     showName(nameInput.value);
     function saveName() {
       const name = nameInput.value.trim();
-      try { localStorage.setItem(NAME_KEY, name); } catch (e) { /* no storage */ }
+      try { localStorage.setItem(NAME_KEY(), name); } catch (e) { /* no storage */ }
       showName(name);
       if (liveBus && DEVICE_TOPIC('name')) liveBus.publish(DEVICE_TOPIC('name'), name, { retain: true });
     }
     nameInput.addEventListener('change', saveName);
     nameInput.addEventListener('keydown', e => { if (e.key === 'Enter') nameInput.blur(); });
 
-    if (window.APKBus && STATE_TOPIC) {
+    /* THE PICKER: one option per surface heard on <root>/+/state, labelled
+       with its retained name. Choosing one redraws from that surface's last
+       state; the name badge, the transport and the storage key follow it. */
+    const pick = document.getElementById('device-pick');
+    const lastState = {};                               // n -> last state doc
+    function devFrom(topic, leaf) {
+      const m = topic.slice(SURFACE_ROOT.length + 1).match(new RegExp('^Device(\\d+)/' + leaf + '$'));
+      return m ? parseInt(m[1], 10) : null;
+    }
+    function drawPicker() {
+      const ns = Object.keys(lastState).map(Number).concat([dev])
+        .filter((n, i, a) => a.indexOf(n) === i).sort((a, b) => a - b);
+      pick.innerHTML = '';
+      ns.forEach(n => {
+        const o = document.createElement('option');
+        o.value = String(n);
+        o.textContent = names[n] ? names[n] + ' (Device' + n + ')' : 'Device' + n;
+        pick.appendChild(o);
+      });
+      pick.value = String(dev);
+    }
+    function showDevice(doc) {
+      if (csvTimer) { clearInterval(csvTimer); csvTimer = null; }
+      renderMatrix(matrixFromState(doc));
+      document.getElementById('beacon').style.backgroundColor = '#33ff66';
+      document.getElementById('last-updated').innerText = 'Bus: ' + new Date().toLocaleTimeString();
+    }
+    drawPicker();
+    pick.addEventListener('change', () => {
+      dev = parseInt(pick.value, 10) || 0;
+      try { localStorage.setItem(PICK_KEY, String(dev)); } catch (e) { /* no storage */ }
+      let stored = names[dev];
+      if (stored === undefined) { try { stored = localStorage.getItem(NAME_KEY()) || ''; } catch (e) { stored = ''; } }
+      showName(stored || '');
+      if (lastState[dev]) showDevice(lastState[dev]);
+    });
+
+    if (window.APKBus && SURFACE_ROOT) {
       APKBus.connect({ clientId: 'midicsv-' + Math.random().toString(16).slice(2) }).then(bus => {
         if (!bus) return;                                  // no broker here: keep the CSV poll
         liveBus = bus;
         setTransportEnabled(true);
-        bus.subscribe(DEVICE_TOPIC('name'), (topic, text) => {
+        bus.subscribe(SURFACE_ROOT + '/+/name', (topic, text) => {
+          const n = devFrom(topic, 'name');
+          if (n === null) return;
           const name = String(text || '').trim();
-          try { localStorage.setItem(NAME_KEY, name); } catch (e) { /* no storage */ }
-          showName(name);
+          names[n] = name;
+          if (n === dev) {
+            try { localStorage.setItem(NAME_KEY(), name); } catch (e) { /* no storage */ }
+            showName(name);
+          }
+          drawPicker();
         });
-        bus.subscribe(STATE_TOPIC, (topic, text) => {
+        bus.subscribe(SURFACE_ROOT + '/+/state', (topic, text) => {
+          const n = devFrom(topic, 'state');
+          if (n === null) return;
           let doc;
           try { doc = JSON.parse(text); }
           catch (e) {
-            if (SDK) SDK.showProblem('bad_json', { subject: STATE_TOPIC, detail: e.message,
+            if (SDK) SDK.showProblem('bad_json', { subject: topic, detail: e.message,
               fix: ['The gateway (scripts/bus_transport.py) publishes {device, surface, rows}; restart it if another publisher shares this topic.'] });
             return;
           }
-          if (csvTimer) { clearInterval(csvTimer); csvTimer = null; }
-          renderMatrix(matrixFromState(doc));
-          document.getElementById('beacon').style.backgroundColor = '#33ff66';
-          document.getElementById('last-updated').innerText = 'Bus: ' + new Date().toLocaleTimeString();
+          const fresh = !(n in lastState);
+          lastState[n] = doc;
+          if (fresh) drawPicker();
+          if (n === dev) showDevice(doc);
         });
       });
     }
