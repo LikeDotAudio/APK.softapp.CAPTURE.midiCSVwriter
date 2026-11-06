@@ -5,11 +5,8 @@ What this repo should change to meet the standard, most valuable first. Source: 
 
 All audit items delivered — see [🌍Publishing/DELIVERY.md](../%F0%9F%8C%8DPublishing/DELIVERY.md).
 
-## Open (2026-11-04)
+## Open
 
-Open work lives in the APK.audio root's `Documentation/🛣Roadmap/roadmap.htm`, the single list, not here:
-
-- **ROAD-3513**: owner ruling on whether the transport bar's presses are a "write to hardware" (blocked on the owner).
-- **ROAD-3514**: the page, the transport and the name badge address `Device0` only.
+Nothing open (2026-11-05). New work goes on the APK.audio root's `Documentation/🛣Roadmap/roadmap.htm`, the single list, not here.
 
 Known limit, not a defect: the transport sends Mackie notes 91–95 and 86, and a DAW in true-HUI mode (zone/port CC 0x0F/0x2F) is not served. See PRINCIPLES.
