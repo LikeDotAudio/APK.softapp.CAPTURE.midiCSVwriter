@@ -22,5 +22,14 @@ Repository: `https://github.com/LikeDotAudio/APK.softapp.CAPTURE.midiCSVwriter.g
 - **Paths relative to the repo, not the cwd** — `main.resolve()` / `load_devices(config, base)` resolve table paths against the config's folder; `--config` added; the test no longer pushes `scripts/` onto `sys.path` (pytest's prepend import mode). Verified: `test_paths_resolve_against_the_repo_not_the_cwd`, and `python3 …/scripts/main.py --help` from `/tmp`.
 - **No MIDI port opened here at all** (final round) — PLUGIN.MIDI now carries SysEx both ways (a0e46ce: `Input|Output/Dev<n>/SysEx`, hex `F0 … F7`), so `bus_transport.py` translates SysEx too (`parse_sysex` / `sysex_hex`, PLUGIN.MIDI's rule: 7-bit data between F0 and F7, else refused) and the `mido` direct-port transport (`handle_midi_input`, `listen_to_midi`, `init_device_from_state`, `run_mido`, `update_csv`, `--transport`, `[Transport] MODE`) is removed; `python-rtmidi` dropped from `requirements.txt`. A HUI LCD SysEx from the DAW lands in `lcd_line_0` and is forwarded to the surface. Verified: `python3 -m pytest -q scripts` → 26 passed, including `test_agrees_with_plugin_midi_wire_vectors` against PLUGIN.MIDI's `vectors/midi_wire.json` (read-only).
 
+## Delivered 2026-11-11 – 2026-11-12
+
+From this repository's own commits (the commit message is the record):
+
+- vendor: apk-contracts web bundle refreshed from contracts/generated/web (report.ts: LogLine + ProblemRecord, System/Problems family) (`45d6fd1`)
+- vendor/apk-softapp: re-vendored — every problem card is reported through the SDK (ROAD-3695 step 2) (`1fa86f6`)
+- vendor: apk-contracts web bundle refreshed from contracts/generated/web (five report codes, ROAD-3695; unit-gate, ROAD-3684) (`c941b49`)
+- re-vendor apk-contracts web bundle: contracts 2.4.0 retires APK.audio/Tests/{suite} (ROAD-3729) (`ee65242`)
+
 ## Releases
 - **Released `2.0.0`, tag `v2.0.0`** (2026-11-01, ROAD-3452, the owner's V2) — no SDK pin; every manifest says 2.0.0; GitHub release `v2.0.0`.
