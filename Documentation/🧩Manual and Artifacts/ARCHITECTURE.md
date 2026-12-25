@@ -9,7 +9,7 @@ cd PODS/POD.THIN/Softapps/CAPTURE/CAPTURE.midiCSVwriter   # or anywhere: paths r
 pip install --user -r requirements.txt
 cp config.ini.example config.ini                          # per machine, untracked: set the port names
 python3 scripts/main.py                                   # bus transport (default); Ctrl+C stops every thread
-python3 -m pytest -q scripts                              # 26 tests, no broker, no hardware
+python3 -m pytest -q scripts                              # 29 tests, no broker, no hardware
 ```
 
 `config.ini`: `[Bus] BROKER_HOST`, `BROKER_PORT`, `STATE_TOPIC` (env `MQTT_HOST`/`MQTT_PORT` win), `[MIDI] DEVICE_COUNT` and per device `n` the four port names, `[Paths] PATH_TO_CSV_FILE_<n>`. With `bus` the names are matched against PLUGIN.MIDI's retained `…/midi/Device/{Input,Output}/Dev{n}/name`. Without a `config.ini` the tracked `config.ini.example` is read.
