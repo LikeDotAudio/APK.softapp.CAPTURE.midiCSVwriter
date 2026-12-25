@@ -60,4 +60,4 @@ The picture shows the real page with the blank default table. In this version, t
 
 - The page reads `hui_data.csv` for device 0 only. Other devices need the bus.
 - The transport notes follow the Mackie layout.
-- A message to a port that is not present is dropped.
+- The gateway drops a message to a port that is not present.
